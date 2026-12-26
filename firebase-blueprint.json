@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "AI-generated photo or video prompt showcase item curated by the authorized owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner admin who created the item."
+        },
+        "titleEn": {
+          "type": "string",
+          "description": "English title of the AI artwork or video reel."
+        },
+        "titleHi": {
+          "type": "string",
+          "description": "Hindi title of the AI artwork or video reel."
+        },
+        "promptText": {
+          "type": "string",
+          "description": "Primary English AI generation prompt text."
+        },
+        "promptHi": {
+          "type": "string",
+          "description": "Optional Hindi prompt description or notes."
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["PHOTO", "VIDEO"],
+          "description": "Media format: PHOTO or VIDEO."
+        },
+        "category": {
+          "type": "string",
+          "description": "Gallery category label (Portraits, Heritage, Sci-Fi, Automotive, Abstract, Cinematic)."
+        },
+        "aiModel": {
+          "type": "string",
+          "description": "AI model identifier such as Midjourney v6.1, Flux Pro Ultra, or Veo 2."
+        },
+        "aspectRatio": {
+          "type": "number",
+          "description": "Width-to-height ratio used for masonry card sizing (0.5 to 2.0)."
+        },
+        "mediaSource": {
+          "type": "string",
+          "description": "Bundled resource key (res:/raw:) or secure https:// media URL."
+        },
+        "thumbnailSource": {
+          "type": "string",
+          "description": "Optional poster thumbnail key or https:// URL for videos."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the item is visible to public signed-in users."
+        },
+        "allowDownload": {
+          "type": "boolean",
+          "description": "Whether public users are permitted to download the media file."
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether the item is highlighted in the gallery hero spotlight."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total like count for the item."
+        },
+        "copiesCount": {
+          "type": "integer",
+          "description": "Total prompt copy count for the item."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp; clients must submit FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp; clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerId",
+        "titleEn",
+        "titleHi",
+        "promptText",
+        "mediaType",
+        "category",
+        "aiModel",
+        "aspectRatio",
+        "mediaSource",
+        "published",
+        "allowDownload",
+        "featured",
+        "likesCount",
+        "copiesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserLike": {
+      "title": "UserLike",
+      "description": "Per-user record of a liked gallery item.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "description": "Document ID of the liked gallery item."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp; clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["itemId", "createdAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Per-user private preferences synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document owner."
+        },
+        "language": {
+          "type": "string",
+          "enum": ["en", "hi"],
+          "description": "Preferred UI language code."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp; clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "language", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/gallery_items/{itemId}": {
+      "schema": { "$ref": "#/entities/GalleryItem" },
+      "description": "Curated AI photo & video prompt gallery. Public signed-in users can read published entries and increment counters; only verified owner rishiyada490@gmail.com can create, edit, publish, or delete."
+    },
+    "/users/{userId}/likes/{itemId}": {
+      "schema": { "$ref": "#/entities/UserLike" },
+      "description": "User-isolated liked item IDs scoped to the authenticated user."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "User-isolated preferences (language selection)."
+    }
+  }
+}

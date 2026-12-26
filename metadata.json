@@ -1,0 +1,6 @@
+{
+  "name": "Rishi Yaduvanshi",
+  "description": "AI Photo & Video Prompt Gallery published by Rishab Yadav. Discover, copy prompts, watch AI videos, download, and share.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,170 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Verified owner admin check (blocks unverified/spoofed email claims)
+    function isOwnerAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email == 'rishiyada490@gmail.com';
+    }
+
+    function isSafeMediaSource(src) {
+      return src is string &&
+             src.size() >= 1 &&
+             src.size() <= 1024 &&
+             (src.matches('^https://.*') ||
+              src.matches('^res:[a-zA-Z0-9_]+$') ||
+              src.matches('^raw:[a-zA-Z0-9_]+$'));
+    }
+
+    function isValidGalleryItem(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120 &&
+             data.titleHi is string && data.titleHi.size() <= 120 &&
+             data.promptText is string && data.promptText.size() >= 1 && data.promptText.size() <= 2000 &&
+             (!('promptHi' in data) || (data.promptHi is string && data.promptHi.size() <= 2000)) &&
+             data.mediaType in ['PHOTO', 'VIDEO'] &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.aiModel is string && data.aiModel.size() >= 1 && data.aiModel.size() <= 80 &&
+             data.aspectRatio is number && data.aspectRatio >= 0.5 && data.aspectRatio <= 2.0 &&
+             isSafeMediaSource(data.mediaSource) &&
+             (!('thumbnailSource' in data) ||
+              (data.thumbnailSource is string && data.thumbnailSource.size() == 0) ||
+              isSafeMediaSource(data.thumbnailSource)) &&
+             data.published is bool &&
+             data.allowDownload is bool &&
+             data.featured is bool &&
+             data.likesCount is int && data.likesCount >= 0 &&
+             data.copiesCount is int && data.copiesCount >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserLike(data, itemId) {
+      return data.itemId is string && data.itemId == itemId &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.language in ['en', 'hi'] &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- Collection: /gallery_items/{itemId} ---
+    match /gallery_items/{itemId} {
+      // Signed-in public users can ONLY read/query published items; owner admin can read all (incl. drafts).
+      // Rules are not filters: public client queries MUST filter .whereEqualTo("published", true).
+      allow get: if isSignedIn() && isValidId(itemId) &&
+                    (isOwnerAdmin() || existing().published == true);
+      allow list: if isSignedIn() &&
+                     (isOwnerAdmin() || existing().published == true);
+
+      // Owner-only CREATE (strict required/allowed keyset, no @DocumentId 'id' field)
+      allow create: if isOwnerAdmin() &&
+                       isValidId(itemId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerId', 'titleEn', 'titleHi', 'promptText', 'mediaType',
+                         'category', 'aiModel', 'aspectRatio', 'mediaSource',
+                         'published', 'allowDownload', 'featured',
+                         'likesCount', 'copiesCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerId', 'titleEn', 'titleHi', 'promptText', 'promptHi',
+                         'mediaType', 'category', 'aiModel', 'aspectRatio',
+                         'mediaSource', 'thumbnailSource',
+                         'published', 'allowDownload', 'featured',
+                         'likesCount', 'copiesCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidGalleryItem(incoming());
+
+      // Action-based UPDATE wrapped in validation helper; preserves ownerId & createdAt
+      allow update: if isSignedIn() &&
+                       isValidId(itemId) &&
+                       isValidGalleryItem(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Tier 1: Verified Owner Admin full content/publish edit
+                         (isOwnerAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'titleEn', 'titleHi', 'promptText', 'promptHi',
+                            'mediaType', 'category', 'aiModel', 'aspectRatio',
+                            'mediaSource', 'thumbnailSource',
+                            'published', 'allowDownload', 'featured', 'updatedAt'
+                          ])) ||
+                         // Tier 2a: Any signed-in user incrementing copy counter by +1 on published item
+                         (existing().published == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['copiesCount', 'updatedAt']) &&
+                          incoming().copiesCount == existing().copiesCount + 1) ||
+                         // Tier 2b: Any signed-in user toggling like counter by +/-1 on published item
+                         (existing().published == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+                          (incoming().likesCount == existing().likesCount + 1 ||
+                           incoming().likesCount == existing().likesCount - 1))
+                       );
+
+      // Owner-only DELETE
+      allow delete: if isOwnerAdmin() && isValidId(itemId);
+    }
+
+    // --- Collection: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       incoming().keys().hasAll(['userId', 'language', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'language', 'updatedAt']) &&
+                       isValidUserPreferences(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidUserPreferences(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['language', 'updatedAt']);
+
+      allow delete: if false;
+
+      // Subcollection: /users/{userId}/likes/{itemId}
+      match /likes/{itemId} {
+        allow get: if isSignedIn() && request.auth.uid == userId && isValidId(itemId);
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         request.auth.uid == userId &&
+                         isValidId(itemId) &&
+                         incoming().keys().hasAll(['itemId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['itemId', 'createdAt']) &&
+                         isValidUserLike(incoming(), itemId);
+
+        allow update: if false;
+        allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(itemId);
+      }
+    }
+  }
+}
